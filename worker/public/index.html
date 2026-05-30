@@ -1,0 +1,388 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="color-scheme" content="light dark">
+<script src="/theme-init.js"></script>
+<title>Mastodon Search</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/favicon.ico" sizes="any">
+<link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="topbar-inner">
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true">
+        <svg width="30" height="30" viewBox="0 0 61 65" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <defs>
+            <linearGradient id="brand-mark-gradient" x1="30.5" y1="0" x2="30.5" y2="65" gradientUnits="userSpaceOnUse">
+              <stop stop-color="#f6821f"/>
+              <stop offset="1" stop-color="#d9600a"/>
+            </linearGradient>
+          </defs>
+          <path d="M60.7539 14.3904C59.8143 7.40642 53.7273 1.90257 46.5117 0.836066C45.2943 0.655854 40.6819 0 29.9973 0H29.9175C19.2299 0 16.937 0.655854 15.7196 0.836066C8.70488 1.87302 2.29885 6.81852 0.744617 13.8852C-0.00294988 17.3654 -0.0827298 21.2237 0.0561464 24.7629C0.254119 29.8384 0.292531 34.905 0.753482 39.9598C1.07215 43.3175 1.62806 46.6484 2.41704 49.9276C3.89445 55.9839 9.87499 61.0239 15.7344 63.0801C22.0077 65.2244 28.7542 65.5804 35.2184 64.1082C35.9295 63.9428 36.6318 63.7508 37.3252 63.5321C38.8971 63.0329 40.738 62.4745 42.0913 61.4937C42.1099 61.4799 42.1251 61.4621 42.1358 61.4417C42.1466 61.4212 42.1526 61.3986 42.1534 61.3755V56.4773C42.153 56.4557 42.1479 56.4345 42.1383 56.4151C42.1287 56.3958 42.1149 56.3788 42.0979 56.3655C42.0809 56.3522 42.0611 56.3429 42.04 56.3382C42.019 56.3335 41.9971 56.3336 41.9761 56.3384C37.8345 57.3276 33.5905 57.8234 29.3324 57.8156C22.0045 57.8156 20.0336 54.3384 19.4693 52.8908C19.0156 51.6397 18.7275 50.3346 18.6124 49.0088C18.6112 48.9866 18.6153 48.9643 18.6243 48.9439C18.6333 48.9236 18.647 48.9056 18.6643 48.8915C18.6816 48.8774 18.7019 48.8675 18.7237 48.8628C18.7455 48.858 18.7681 48.8585 18.7897 48.8641C22.8622 49.8465 27.037 50.3423 31.2265 50.3412C32.234 50.3412 33.2387 50.3412 34.2463 50.3146C38.4598 50.1964 42.9009 49.9808 47.0465 49.1713C47.1499 49.1506 47.2534 49.1329 47.342 49.1063C53.881 47.8507 60.1038 43.9097 60.7362 33.9301C60.7598 33.5372 60.8189 29.8148 60.8189 29.4071C60.8218 28.0215 61.2651 19.5781 60.7539 14.3904Z" fill="url(#brand-mark-gradient)"/>
+          <circle cx="29.5" cy="24" r="9.5" fill="none" stroke="#ffffff" stroke-width="5"/>
+          <path d="M36.5 31 44.5 39" stroke="#ffffff" stroke-width="5" stroke-linecap="round"/>
+        </svg>
+      </div>
+      <div class="brand-text">
+        <div class="brand-title">Mastodon Search</div>
+        <div class="brand-sub" id="instanceInfo">正在加载配置…</div>
+      </div>
+    </div>
+    <div class="topbar-actions">
+      <button type="button" class="icon-btn" id="themeToggleBtn" aria-label="切换配色主题" title="切换配色主题">
+        <svg class="theme-icon-sun" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+        <svg class="theme-icon-moon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
+        <span class="visually-hidden" id="themeToggleText">切换主题</span>
+      </button>
+      <button type="button" class="ghost-btn" id="loginBtn">登录</button>
+      <button type="button" class="ghost-btn" id="openPasskeyBtn" hidden>
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15.5 7.5 2.3 2.3a1 1 0 0 0 1.4 0l2.1-2.1a1 1 0 0 0 0-1.4L19 4"/><path d="m21 2-9.6 9.6"/><circle cx="7.5" cy="15.5" r="5.5"/></svg>
+        <span>账号</span>
+      </button>
+      <button type="button" class="ghost-btn" id="logoutBtn" hidden>退出</button>
+    </div>
+  </div>
+</header>
+
+<main class="main">
+  <!-- Step 1: Turnstile -->
+  <section class="view auth-wrap" id="stepTurnstile" aria-labelledby="turnstileHeading" hidden>
+    <div class="panel">
+      <div class="auth-head">
+        <h1 class="auth-title" id="turnstileHeading">人机验证</h1>
+      </div>
+      <div id="turnstileWidget" class="turnstile-slot"></div>
+      <div id="turnstileStatus" class="status-banner error" role="alert" hidden>
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 8v4M12 16h.01"/></svg>
+        <span id="turnstileStatusText"></span>
+      </div>
+      <div class="auth-footer"><button type="button" class="link-btn" id="backFromTurnstileBtn">返回公开搜索</button></div>
+    </div>
+  </section>
+
+  <!-- Step 2: PassKey + Password -->
+  <section class="view auth-wrap" id="stepAuth" aria-labelledby="authHeading" hidden>
+    <div class="panel">
+      <div class="auth-head">
+        <h1 class="auth-title" id="authHeading">登录</h1>
+      </div>
+
+      <div id="mastodonLoginSection" hidden>
+        <a class="btn btn-secondary" id="mastodonLoginBtn" href="/api/auth/mastodon/start">使用 Mastodon 登录</a>
+        <div class="divider">或</div>
+      </div>
+
+      <div id="passkeyLoginSection" hidden>
+        <button type="button" class="btn btn-primary" id="passkeyLoginBtn">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15.5 7.5 2.3 2.3a1 1 0 0 0 1.4 0l2.1-2.1a1 1 0 0 0 0-1.4L19 4"/><path d="m21 2-9.6 9.6"/><circle cx="7.5" cy="15.5" r="5.5"/></svg>
+          <span>使用 PassKey 登录</span>
+        </button>
+        <div class="divider">或</div>
+      </div>
+
+      <form id="loginForm" novalidate>
+        <div class="field">
+          <label class="field-label" for="usernameInput">账号</label>
+          <input
+            type="text"
+            class="input"
+            id="usernameInput"
+            name="username"
+            autocomplete="username"
+            autocapitalize="none"
+            spellcheck="false"
+            required
+          >
+        </div>
+        <div class="field">
+          <label class="field-label" for="passwordInput">密码</label>
+          <div class="password-wrap">
+            <input
+              type="password"
+              class="input"
+              id="passwordInput"
+              name="password"
+              autocomplete="current-password webauthn"
+              enterkeyhint="done"
+              required
+            >
+            <button
+              type="button"
+              class="password-toggle"
+              id="togglePasswordBtn"
+              aria-pressed="false"
+              aria-label="显示密码"
+            >
+              <svg id="eyeIcon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
+              <svg id="eyeOffIcon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" hidden><path d="M9.88 9.88a3 3 0 1 0 4.24 4.24"/><path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68"/><path d="M6.61 6.61A13.526 13.526 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61"/><line x1="2" x2="22" y1="2" y2="22"/></svg>
+            </button>
+          </div>
+        </div>
+        <button type="submit" class="btn btn-secondary" id="authBtn">账号密码登录</button>
+      </form>
+
+      <div class="auth-switch" id="loginSwitch">
+        <button type="button" class="link-btn" id="showRegisterBtn">没有账号？注册</button>
+      </div>
+
+      <form id="twoFactorForm" novalidate hidden>
+        <div class="field">
+          <label class="field-label" for="twoFactorCodeInput">两步验证码</label>
+          <input
+            type="text"
+            class="input"
+            id="twoFactorCodeInput"
+            name="code"
+            inputmode="numeric"
+            autocomplete="one-time-code"
+            placeholder="6 位验证码或恢复码"
+            required
+          >
+        </div>
+        <button type="submit" class="btn btn-primary" id="twoFactorBtn">验证并登录</button>
+        <div class="auth-switch">
+          <button type="button" class="link-btn" id="cancelTwoFactorBtn">返回登录</button>
+        </div>
+      </form>
+
+      <form id="registerForm" novalidate hidden>
+        <div class="field">
+          <label class="field-label" for="registerUsernameInput">账号</label>
+          <input
+            type="text"
+            class="input"
+            id="registerUsernameInput"
+            name="username"
+            autocomplete="username"
+            autocapitalize="none"
+            spellcheck="false"
+            placeholder="3-32 位字母、数字、_ . -"
+            required
+          >
+        </div>
+        <div class="field">
+          <label class="field-label" for="registerPasswordInput">密码（至少 8 位）</label>
+          <input
+            type="password"
+            class="input"
+            id="registerPasswordInput"
+            name="password"
+            autocomplete="new-password"
+            minlength="8"
+            required
+          >
+        </div>
+        <button type="submit" class="btn btn-primary" id="registerBtn">注册并登录</button>
+        <div class="auth-switch">
+          <button type="button" class="link-btn" id="showLoginBtn">已有账号？登录</button>
+        </div>
+      </form>
+
+      <div id="authError" class="status-banner error" role="alert" hidden>
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 8v4M12 16h.01"/></svg>
+        <span id="authErrorText"></span>
+      </div>
+      <div class="auth-footer"><button type="button" class="link-btn" id="backFromAuthBtn">返回公开搜索</button></div>
+    </div>
+  </section>
+
+  <!-- Step 3: Search & Latest Feed -->
+  <section class="view" id="stepSearch" aria-labelledby="searchHeading" hidden>
+    <h1 class="visually-hidden" id="searchHeading">嘟文归档检索</h1>
+    <search>
+      <form class="search-bar" id="searchForm">
+        <label class="visually-hidden" for="searchInput">搜索关键词或标签</label>
+        <div class="search-input-wrap">
+          <svg class="search-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <input
+            type="search"
+            class="input"
+            id="searchInput"
+            name="q"
+            placeholder="搜索关键词或 #标签"
+            autocomplete="off"
+            autocorrect="off"
+            autocapitalize="none"
+            spellcheck="false"
+            enterkeyhint="search"
+          >
+        </div>
+        <button type="submit" class="btn btn-primary search-submit" id="searchBtn">搜索</button>
+      </form>
+    </search>
+
+    <div class="feed-meta">
+      <span id="feedSummary" aria-live="polite">正在加载最新嘟文…</span>
+      <button type="button" class="link-btn" id="clearSearchBtn" hidden>返回最新</button>
+    </div>
+
+    <div class="feed-loading" id="loadingInitial" hidden>正在读取嘟文…</div>
+    <div class="feed" id="resultsFeed" hidden></div>
+    <div class="feed-empty" id="emptyState" hidden></div>
+    <div class="load-more-wrap" id="loadMoreWrap" hidden>
+      <button type="button" class="btn btn-secondary btn-sm" id="loadMoreBtn">加载更多</button>
+    </div>
+  </section>
+</main>
+
+<!-- PassKey Management Dialog -->
+<dialog id="passkeyDialog" closedby="any" aria-labelledby="passkeyDialogTitle">
+  <div class="dialog-head">
+    <h1 class="dialog-title" id="passkeyDialogTitle">账号设置</h1>
+    <button type="button" class="ghost-btn btn-sm" id="closePasskeyDialogBtn">关闭</button>
+  </div>
+  <div class="dialog-body">
+    <div id="passkeyDialogStatus" class="status-banner info" role="status" aria-live="polite" hidden>
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg>
+      <span id="passkeyDialogStatusText"></span>
+    </div>
+
+    <div id="accountTabPanel" class="settings-panel">
+      <div class="account-card">
+        <div class="account-avatar" id="accountAvatar" aria-hidden="true"></div>
+        <div class="account-main">
+          <div class="account-name" id="accountUsername"></div>
+          <div class="account-meta">
+            <span class="badge" id="accountRole"></span>
+            <span id="accountHandle"></span>
+          </div>
+        </div>
+      </div>
+
+      <div class="settings-section">
+        <div class="settings-section-head">
+          <h2>Mastodon 账号</h2>
+          <p>绑定后可点击“同步嘟文”导入该账号的公开嘟文，并可使用 Mastodon 登录当前账号。</p>
+        </div>
+        <p class="settings-hint" id="syncDefaultsHint"></p>
+        <div class="identity-list" id="accountIdentities"></div>
+        <a class="btn btn-secondary btn-sm" id="linkMastodonBtn" href="/api/auth/mastodon/start" hidden>绑定 Mastodon 账号</a>
+      </div>
+      <div class="settings-section">
+        <div class="settings-section-head">
+          <h2>账号</h2>
+          <p>修改登录账号名或本地密码；PassKey、Mastodon 绑定和当前会话保持不变。</p>
+        </div>
+        <div class="settings-actions-row">
+          <button type="button" class="btn btn-secondary" id="startUsernameEditBtn">修改账号</button>
+          <button type="button" class="btn btn-secondary" id="startPasswordEditBtn">修改密码</button>
+        </div>
+        <form class="settings-form" id="usernameForm" hidden>
+          <div class="field">
+            <label class="field-label" for="usernameChangeInput">新账号名</label>
+            <input type="text" class="input" id="usernameChangeInput" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required>
+          </div>
+          <div class="field" id="usernamePasswordField">
+            <label class="field-label" for="usernameCurrentPassword">当前密码</label>
+            <input type="password" class="input" id="usernameCurrentPassword" name="current_password" autocomplete="current-password">
+          </div>
+          <div class="settings-form-actions">
+            <button type="submit" class="btn btn-primary" id="setUsernameBtn">保存</button>
+            <button type="button" class="btn btn-secondary" id="cancelUsernameBtn">取消</button>
+          </div>
+        </form>
+        <form class="settings-form" id="passwordForm" hidden>
+          <div class="field" id="currentPasswordField">
+            <label class="field-label" for="currentPasswordInput">当前密码</label>
+            <input type="password" class="input" id="currentPasswordInput" name="current_password" autocomplete="current-password" placeholder="首次设置可留空">
+          </div>
+          <div class="field">
+            <label class="field-label" for="newPasswordInput">新密码</label>
+            <input type="password" class="input" id="newPasswordInput" name="new_password" autocomplete="new-password" minlength="8" placeholder="至少 8 位" required>
+          </div>
+          <div class="settings-form-actions">
+            <button type="submit" class="btn btn-primary" id="setPasswordBtn">保存密码</button>
+            <button type="button" class="btn btn-secondary" id="cancelPasswordBtn">取消</button>
+          </div>
+        </form>
+      </div>
+
+      <div class="settings-section">
+        <div class="settings-section-head">
+          <h2>两步验证（TOTP）</h2>
+          <p>使用身份验证器应用生成验证码，密码登录时额外校验。</p>
+        </div>
+        <div class="settings-inline-row">
+          <span class="identity-status" id="twoFactorStatus">未启用</span>
+          <div class="settings-inline-actions">
+            <button type="button" class="btn btn-secondary btn-sm" id="startTwoFactorBtn">启用两步验证</button>
+            <button type="button" class="btn btn-danger-ghost btn-sm" id="startDisableTwoFactorBtn" hidden>关闭两步验证</button>
+          </div>
+        </div>
+        <div id="twoFactorSetup" hidden>
+          <div class="qr-box" id="twoFactorQr" hidden></div>
+          <p class="settings-hint">使用身份验证器扫描二维码，或手动添加以下密钥：</p>
+          <code class="secret-code" id="twoFactorSecret"></code>
+          <p class="settings-hint">或使用 otpauth URI：</p>
+          <code class="secret-code" id="twoFactorUri"></code>
+          <form class="settings-form" id="twoFactorEnableForm">
+            <div class="field">
+              <label class="field-label" for="twoFactorEnableCode">输入验证码确认启用</label>
+              <input type="text" class="input" id="twoFactorEnableCode" inputmode="numeric" autocomplete="one-time-code" maxlength="6" required>
+            </div>
+            <div class="settings-form-actions">
+              <button type="submit" class="btn btn-primary" id="enableTwoFactorBtn">确认启用</button>
+              <button type="button" class="btn btn-secondary" id="cancelTwoFactorSetupBtn">取消</button>
+            </div>
+          </form>
+        </div>
+        <div id="twoFactorEnabledBox" hidden>
+          <form class="settings-form" id="twoFactorDisableForm">
+            <div class="field" id="twoFactorDisablePasswordField">
+              <label class="field-label" for="twoFactorDisablePassword">当前密码</label>
+              <input type="password" class="input" id="twoFactorDisablePassword" autocomplete="current-password">
+            </div>
+            <div class="field">
+              <label class="field-label" for="twoFactorDisableCode">验证码或恢复码</label>
+              <input type="text" class="input" id="twoFactorDisableCode" inputmode="numeric" autocomplete="one-time-code">
+            </div>
+            <div class="settings-form-actions">
+              <button type="submit" class="btn btn-danger-ghost" id="disableTwoFactorBtn">关闭两步验证</button>
+              <button type="button" class="btn btn-secondary" id="cancelDisableTwoFactorBtn">取消</button>
+            </div>
+          </form>
+        </div>
+        <div id="twoFactorRecoveryBox" hidden>
+          <p class="settings-hint">恢复码只显示一次，请妥善保存：</p>
+          <ul class="recovery-codes" id="twoFactorRecoveryCodes"></ul>
+        </div>
+      </div>
+
+      <div class="settings-section">
+        <div class="settings-section-head">
+          <h2>PassKey</h2>
+          <p>添加后可在当前设备使用 PassKey 登录该账号。</p>
+        </div>
+        <div class="settings-actions-row">
+          <button type="button" class="btn btn-secondary" id="startAddPasskeyBtn">添加 PassKey</button>
+        </div>
+        <form class="passkey-create-form" id="createPasskeyForm" hidden>
+          <label class="visually-hidden" for="passkeyNameInput">通行密钥名称</label>
+          <input
+            type="text"
+            class="input"
+            id="passkeyNameInput"
+            name="name"
+            maxlength="64"
+            placeholder="名称（可选）"
+          >
+          <button type="submit" class="btn btn-primary" id="createPasskeyBtn">保存</button>
+          <button type="button" class="btn btn-secondary" id="cancelAddPasskeyBtn">取消</button>
+        </form>
+      </div>
+      <div id="passkeyListWrap">
+        <ul class="passkey-list" id="passkeyList"></ul>
+        <div class="passkey-empty" id="passkeyEmpty" hidden>暂无 PassKey</div>
+      </div>
+    </div>
+  </div>
+</dialog>
+<script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
+<script src="/vendor/qrcode.js" defer></script>
+<script src="/app.js" defer></script>
+</body>
+</html>

@@ -1,0 +1,15 @@
+{
+  "name": "mastodon-search-scripts",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "sync:full": "node sync.mjs full",
+    "sync:reconcile": "node sync.mjs reconcile",
+    "sync:incremental": "node sync.mjs incremental"
+  },
+  "dependencies": {
+    "dotenv": "^18.0.10",
+    "pg": "^8.23.1"
+  }
+}
