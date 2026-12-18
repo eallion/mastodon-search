@@ -158,6 +158,23 @@ export function normalizeSyncStatus(input) {
   }
 }
 
+export function insertStatement(db, row, syncRunId = '') {
+  return db.prepare(
+    `INSERT INTO statuses (
+       mastodon_id, content, content_tokens, tag_tokens, raw_date, in_reply_to_id,
+       account_username, account_display_name, account_avatar, account_url,
+       tags, status_url, visibility, language, sensitive, spoiler_text,
+       edited_at, has_media, has_poll, has_embed, sync_run_id
+     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT(mastodon_id) DO NOTHING`,
+  ).bind(
+    row.mastodon_id, row.content, row.content_tokens || '', row.tag_tokens || '', row.raw_date, row.in_reply_to_id,
+    row.account_username, row.account_display_name, row.account_avatar, row.account_url,
+    row.tags, row.status_url, row.visibility, row.language, row.sensitive, row.spoiler_text,
+    row.edited_at, row.has_media, row.has_poll, row.has_embed, syncRunId,
+  )
+}
+
 export function upsertStatement(db, row, syncRunId = '') {
   return db.prepare(
     `INSERT INTO statuses (

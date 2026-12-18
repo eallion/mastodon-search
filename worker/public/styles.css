@@ -1429,3 +1429,33 @@ dialog[open] { display: flex; flex-direction: column; max-height: calc(100dvh - 
     padding: 0 12px 12px;
   }
 }
+
+/* D1 daily write budget and resumable import job */
+.sync-usage-box {
+  display: flex; flex-direction: column; gap: 6px;
+  padding: 10px 12px; border: 1px solid var(--border);
+  border-radius: var(--radius-sm); background: var(--surface);
+}
+.sync-usage-title { font-size: 0.8125rem; font-weight: 600; color: var(--text-strong); }
+.sync-usage-text { font-size: 0.75rem; color: var(--text-secondary); line-height: 1.45; }
+.sync-usage-bar {
+  height: 6px; overflow: hidden; border-radius: 999px;
+  background: var(--surface-hover);
+}
+.sync-usage-bar span {
+  display: block; height: 100%; border-radius: inherit;
+  background: var(--accent);
+}
+.sync-usage-bar span.danger { background: #d9534f; }
+.sync-strategy-field { max-width: 320px; }
+.sync-usage-note { margin: 0; font-size: 0.75rem; color: var(--text-muted); line-height: 1.5; }
+.sync-usage-note.error { color: #b45309; }
+.sync-job {
+  display: flex; flex-direction: column; gap: 6px;
+  padding: 8px 10px; border-radius: var(--radius-xs);
+  background: var(--surface-hover);
+  font-size: 0.75rem; color: var(--text-secondary); line-height: 1.5;
+}
+.sync-job-text { color: var(--text-secondary); }
+.sync-resume-option { color: var(--text); }
+.sync-fields[hidden] { display: none; }

@@ -1146,13 +1146,39 @@
     });
     els.passkeyList.replaceChildren(...rows);
   }
-  function renderIdentityList(identities, defaults) {
+  function renderIdentityList(identities, defaults, syncUsage) {
     els.accountIdentities.replaceChildren();
     var defaultsObj = defaults || { syncReblogs: false, syncReplies: true };
+    var usage = syncUsage || null;
+    function formatCount(value) {
+      return Number(value || 0).toLocaleString('zh-CN');
+    }
     if (els.syncDefaultsHint) {
       els.syncDefaultsHint.textContent = 'Cloudflare 默认：reblog ' + (defaultsObj.syncReblogs ? '同步' : '不同步') +
         ' · reply ' + (defaultsObj.syncReplies ? '同步' : '不同步') +
         '；以下选项按绑定账号单独覆盖。';
+    }
+    if (usage) {
+      var usageBox = document.createElement('div');
+      usageBox.className = 'sync-usage-box';
+      var usageTitle = document.createElement('div');
+      usageTitle.className = 'sync-usage-title';
+      usageTitle.textContent = '今日 D1 写入额度（UTC ' + usage.date + '）';
+      var usageText = document.createElement('div');
+      usageText.className = 'sync-usage-text';
+      usageText.textContent = '已用 ' + formatCount(usage.rowsWritten) + ' / ' + formatCount(usage.budget) +
+        ' 行，剩余 ' + formatCount(usage.remaining) + ' 行（约 ' + formatCount(usage.estimatedStatuses) + ' 条新嘟文）';
+      var usageBar = document.createElement('div');
+      usageBar.className = 'sync-usage-bar';
+      var usageFill = document.createElement('span');
+      var pct = usage.budget > 0 ? Math.min(100, Math.round((usage.rowsWritten / usage.budget) * 100)) : 100;
+      usageFill.style.width = pct + '%';
+      if (pct >= 90) usageFill.className = 'danger';
+      usageBar.appendChild(usageFill);
+      usageBox.appendChild(usageTitle);
+      usageBox.appendChild(usageText);
+      usageBox.appendChild(usageBar);
+      els.accountIdentities.appendChild(usageBox);
     }
     if (!identities.length) {
       var empty = document.createElement('div');
@@ -1174,7 +1200,8 @@
       var metaEl = document.createElement('div');
       metaEl.className = 'identity-meta';
       metaEl.textContent = (id.lastSyncAt ? '最近同步 ' + formatEpoch(id.lastSyncAt) : '尚未同步') +
-        (id.syncOptionsOverridden ? ' · 已自定义同步选项' : '');
+        (id.syncOptionsOverridden ? ' · 已自定义同步选项' : '') +
+        (id.activeJob ? ' · 导入暂停（已导入 ' + formatCount(id.activeJob.imported) + ' 条）' : '');
       main.appendChild(acctEl);
       main.appendChild(metaEl);
 
@@ -1186,6 +1213,9 @@
       } else if (!id.syncAvailable) {
         statusEl.classList.add('warn');
         statusEl.textContent = '需重新授权';
+      } else if (id.activeJob) {
+        statusEl.classList.add('info');
+        statusEl.textContent = '导入暂停';
       } else if (id.historyComplete) {
         statusEl.classList.add('ok');
         statusEl.textContent = '同步完成';
@@ -1216,6 +1246,54 @@
         warningEl.textContent = '注意：同步会调用 Mastodon API 并写入 D1。嘟文较多时可能影响搜索等其他功能的正常使用，请确认后再继续。';
         syncPanel.appendChild(warningEl);
 
+        var strategyField = document.createElement('label');
+        strategyField.className = 'sync-field sync-strategy-field';
+        var strategyLabel = document.createElement('span');
+        strategyLabel.className = 'field-label';
+        strategyLabel.textContent = '导入策略';
+        var modeSelect = document.createElement('select');
+        modeSelect.className = 'input';
+        [
+          { value: 'budget', label: '每日安全额度（推荐）' },
+          { value: 'count', label: '只按条数' },
+          { value: 'history', label: '完整历史（按历史游标）' }
+        ].forEach(function (opt) {
+          var option = document.createElement('option');
+          option.value = opt.value;
+          option.textContent = opt.label;
+          modeSelect.appendChild(option);
+        });
+        strategyField.appendChild(strategyLabel);
+        strategyField.appendChild(modeSelect);
+        syncPanel.appendChild(strategyField);
+
+        var usageNote = document.createElement('p');
+        usageNote.className = 'sync-usage-note';
+        if (usage) {
+          usageNote.textContent = '今日写入 ' + formatCount(usage.rowsWritten) + ' / ' + formatCount(usage.budget) +
+            ' 行，剩余 ' + formatCount(usage.remaining) + ' 行' +
+            (Number(usage.remaining) <= 0 ? '；今日额度已用完，UTC 00:00（北京时间 08:00）后重置。' : '。');
+          if (Number(usage.remaining) <= 0) usageNote.classList.add('error');
+        } else {
+          usageNote.hidden = true;
+        }
+        syncPanel.appendChild(usageNote);
+
+        var jobBox = document.createElement('div');
+        jobBox.className = 'sync-job';
+        var jobText = document.createElement('div');
+        jobText.className = 'sync-job-text';
+        var resumeLabel = document.createElement('label');
+        resumeLabel.className = 'identity-option sync-resume-option';
+        var resumeInput = document.createElement('input');
+        resumeInput.type = 'checkbox';
+        resumeInput.checked = true;
+        resumeLabel.appendChild(resumeInput);
+        resumeLabel.appendChild(document.createTextNode('从上次进度继续'));
+        jobBox.appendChild(jobText);
+        jobBox.appendChild(resumeLabel);
+        syncPanel.appendChild(jobBox);
+
         var fieldsEl = document.createElement('div');
         fieldsEl.className = 'sync-fields';
         function addField(labelText, inputEl) {
@@ -1240,15 +1318,45 @@
         limitInput.type = 'number';
         limitInput.className = 'input';
         limitInput.min = '1';
-        limitInput.max = '500';
-        limitInput.placeholder = '留空按历史游标';
-        addField('同步条数（可选）', limitInput);
+        limitInput.max = '2000';
+        addField('本次同步条数（可选）', limitInput);
         syncPanel.appendChild(fieldsEl);
 
         var hintEl = document.createElement('p');
         hintEl.className = 'settings-hint';
-        hintEl.textContent = '日期按 UTC 自然日计算；不填日期和条数时按历史游标继续同步；指定日期时最多同步 500 条。同步选项会遵循上方的 reblog / reply 开关。';
         syncPanel.appendChild(hintEl);
+
+        function isResumingJob() {
+          return modeSelect.value === 'budget' && Boolean(id.activeJob) && resumeInput.checked;
+        }
+        function updateModeUi() {
+          var mode = modeSelect.value;
+          var isHistory = mode === 'history';
+          fieldsEl.hidden = isHistory;
+          limitInput.max = mode === 'budget' ? '2000' : '500';
+          limitInput.placeholder = mode === 'budget' ? '留空按每日额度' : '留空默认 500';
+          jobBox.hidden = !(mode === 'budget' && id.activeJob);
+          if (id.activeJob) {
+            jobText.textContent = '上次进度：已导入 ' + formatCount(id.activeJob.imported) +
+              ' 条，更新 ' + formatCount(id.activeJob.updated) +
+              ' 条，跳过 ' + formatCount(id.activeJob.skipped) +
+              ' 条' + (id.activeJob.toDate ? '（至 ' + id.activeJob.toDate + '）' : '') + '。';
+          }
+          var resuming = isResumingJob();
+          fromInput.disabled = resuming;
+          toInput.disabled = resuming;
+          limitInput.disabled = resuming;
+          if (isHistory) {
+            hintEl.textContent = '按历史游标继续同步；已存在且未编辑的嘟文不会重复写入。';
+          } else if (mode === 'budget') {
+            hintEl.textContent = '日期按 UTC 自然日计算；跳过未变化嘟文，只有 edited_at 变化才更新；今日写入额度用完会自动暂停，下次从游标继续。';
+          } else {
+            hintEl.textContent = '日期按 UTC 自然日计算；指定日期时最多同步 500 条；已存在且未编辑的嘟文不会重复写入。';
+          }
+        }
+        modeSelect.addEventListener('change', updateModeUi);
+        resumeInput.addEventListener('change', updateModeUi);
+        updateModeUi();
 
         var panelActions = document.createElement('div');
         panelActions.className = 'settings-form-actions';
@@ -1263,42 +1371,65 @@
         panelActions.appendChild(confirmBtn);
         panelActions.appendChild(cancelBtn);
         syncPanel.appendChild(panelActions);
+        var budgetExhausted = Boolean(usage && Number(usage.remaining) <= 0);
+        if (budgetExhausted) confirmBtn.disabled = true;
 
         syncBtn.addEventListener('click', function () {
           syncPanel.hidden = false;
           syncBtn.hidden = true;
-          fromInput.focus();
+          updateModeUi();
+          if (isResumingJob()) modeSelect.focus();
+          else fromInput.focus();
         });
         cancelBtn.addEventListener('click', function () {
           syncPanel.hidden = true;
           syncBtn.hidden = false;
+          modeSelect.value = 'budget';
+          resumeInput.checked = true;
           fromInput.value = '';
           toInput.value = '';
           limitInput.value = '';
+          updateModeUi();
           setBanner(els.passkeyDialogStatus, els.passkeyDialogStatusText, '');
         });
         confirmBtn.addEventListener('click', async function () {
+          var mode = modeSelect.value;
+          var resuming = isResumingJob();
           var fromDate = fromInput.value.trim();
           var toDate = toInput.value.trim();
           var limitValue = limitInput.value.trim();
-          if (fromDate && toDate && fromDate > toDate) {
-            setBanner(els.passkeyDialogStatus, els.passkeyDialogStatusText, '开始日期不能晚于结束日期', 'error');
-            return;
-          }
-          if (limitValue) {
-            var parsedLimit = Number(limitValue);
-            if (!Number.isInteger(parsedLimit) || parsedLimit < 1 || parsedLimit > 500) {
-              setBanner(els.passkeyDialogStatus, els.passkeyDialogStatusText, '同步条数需为 1-500 的整数', 'error');
+          if (mode !== 'history' && !resuming) {
+            if (fromDate && toDate && fromDate > toDate) {
+              setBanner(els.passkeyDialogStatus, els.passkeyDialogStatusText, '开始日期不能晚于结束日期', 'error');
               return;
+            }
+            if (limitValue) {
+              var parsedLimit = Number(limitValue);
+              var maxAllowed = mode === 'budget' ? 2000 : 500;
+              if (!Number.isInteger(parsedLimit) || parsedLimit < 1 || parsedLimit > maxAllowed) {
+                setBanner(els.passkeyDialogStatus, els.passkeyDialogStatusText, '同步条数需为 1-' + maxAllowed + ' 的整数', 'error');
+                return;
+              }
             }
           }
           confirmBtn.disabled = true;
           cancelBtn.disabled = true;
           confirmBtn.textContent = '同步中…';
-          var payload = {};
-          if (fromDate) payload.from_date = fromDate;
-          if (toDate) payload.to_date = toDate;
-          if (limitValue) payload.limit = Number(limitValue);
+          var payload = { mode: mode };
+          if (mode === 'budget') {
+            if (resuming) {
+              payload.resume = true;
+              payload.restart = false;
+            } else {
+              payload.resume = false;
+              payload.restart = Boolean(id.activeJob);
+            }
+          }
+          if (mode !== 'history' && !resuming) {
+            if (fromDate) payload.from_date = fromDate;
+            if (toDate) payload.to_date = toDate;
+            if (limitValue) payload.limit = Number(limitValue);
+          }
           try {
             var syncRes = await fetch('/api/auth/identities/' + encodeURIComponent(id.id) + '/sync', {
               method: 'POST',
@@ -1312,16 +1443,31 @@
               setBanner(els.passkeyDialogStatus, els.passkeyDialogStatusText, errMessage, 'error');
               return;
             }
-            var message = '已同步 ' + (syncData.synced || 0) + ' 条嘟文';
-            if (syncData.truncated) message += '（达到扫描上限，可能未全部同步，请缩小日期范围或分批同步）';
-            else if (syncData.reachedLimit) message += '（已达到指定条数）';
+            var parts = [];
+            if (syncData.inserted) parts.push('新增 ' + syncData.inserted + ' 条');
+            if (syncData.updated) parts.push('更新 ' + syncData.updated + ' 条');
+            if (syncData.skipped) parts.push('跳过 ' + syncData.skipped + ' 条');
+            var message = (parts.length ? parts.join('，') : '已同步 0 条') + '，写入 ' + (syncData.rowsWritten || 0) + ' 行';
+            if (syncData.jobStatus === 'completed' && syncData.mode === 'budget') {
+              message += '；导入任务已完成';
+            } else if (syncData.budgetReached) {
+              message += '；今日额度已用完，明天可继续';
+            } else if (syncData.jobStatus === 'paused' && syncData.reachedLimit) {
+              message += '；本次达到条数上限，可继续上次进度';
+            } else if (syncData.jobStatus === 'paused' && syncData.truncated) {
+              message += '；达到扫描页数上限，可继续上次进度';
+            } else if (syncData.truncated) {
+              message += '；达到扫描上限，请缩小日期范围或分批同步';
+            } else if (syncData.reachedLimit) {
+              message += '；已达到指定条数';
+            }
             setBanner(els.passkeyDialogStatus, els.passkeyDialogStatusText, message, 'ok');
             await loadAccountPanel();
             if (isPublicSearch()) await loadStatuses({ reset: true });
           } catch (e) {
             setBanner(els.passkeyDialogStatus, els.passkeyDialogStatusText, '网络错误，请稍后重试', 'error');
           } finally {
-            confirmBtn.disabled = false;
+            confirmBtn.disabled = budgetExhausted;
             cancelBtn.disabled = false;
             confirmBtn.textContent = '确认同步历史嘟文';
           }
@@ -1444,7 +1590,8 @@
       if (boundAvatar) setAccountAvatar(username, boundAvatar.avatar);
       renderIdentityList(
         identities,
-        data.defaults || { syncReblogs: false, syncReplies: true }
+        data.defaults || { syncReblogs: false, syncReplies: true },
+        data.syncUsage || null
       );
     } catch (e) {}
   }

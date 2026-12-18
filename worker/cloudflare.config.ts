@@ -73,6 +73,7 @@ export default defineConfig({
       REGISTRATION_ENABLED: text('REGISTRATION_ENABLED', 'true'),
       SYNC_REBLOGS: text('SYNC_REBLOGS', 'false'),
       SYNC_REPLIES: text('SYNC_REPLIES', 'true'),
+      SYNC_DAILY_WRITE_BUDGET: text('SYNC_DAILY_WRITE_BUDGET', '60000'),
       ACCESS_TEAM_DOMAIN: text('ACCESS_TEAM_DOMAIN'),
       ACCESS_AUD: text('ACCESS_AUD'),
       TURNSTILE_SECRET_KEY: bindings.secret(),

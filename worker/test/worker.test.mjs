@@ -16,8 +16,8 @@ const migrationsDir = path.resolve(__dirname, '../migrations')
 function createD1Database({ includePasskeyMigration = true } = {}) {
   const sqlite = new DatabaseSync(':memory:')
   const files = includePasskeyMigration
-    ? ['001_init.sql', '002_add_reply.sql', '003_passkeys.sql', '004_search_and_reconcile.sql', '005_accounts.sql', '006_two_factor.sql', '007_sync_options.sql', '008_search_tokens.sql', '009_identity_avatar.sql']
-    : ['001_init.sql', '002_add_reply.sql', '004_search_and_reconcile.sql', '005_accounts.sql', '006_two_factor.sql', '007_sync_options.sql', '008_search_tokens.sql', '009_identity_avatar.sql']
+    ? ['001_init.sql', '002_add_reply.sql', '003_passkeys.sql', '004_search_and_reconcile.sql', '005_accounts.sql', '006_two_factor.sql', '007_sync_options.sql', '008_search_tokens.sql', '009_identity_avatar.sql', '010_sync_quota.sql']
+    : ['001_init.sql', '002_add_reply.sql', '004_search_and_reconcile.sql', '005_accounts.sql', '006_two_factor.sql', '007_sync_options.sql', '008_search_tokens.sql', '009_identity_avatar.sql', '010_sync_quota.sql']
   for (const file of files) {
     sqlite.exec(readFileSync(path.join(migrationsDir, file), 'utf8'))
   }
@@ -42,7 +42,7 @@ function createD1Database({ includePasskeyMigration = true } = {}) {
     async run() {
       const stmt = sqlite.prepare(this.sql)
       const info = stmt.run(...this.params)
-      return { success: true, meta: { changes: Number(info.changes) } }
+      return { success: true, meta: { changes: Number(info.changes), last_row_id: Number(info.lastInsertRowid || 0), rows_written: Number(info.changes) } }
     }
   }
 
@@ -251,9 +251,9 @@ function trimAndPadInt(buf) {
 function createEnv(db) {
   return {
     DB: db,
-    TURNSTILE_SITE_KEY: '0x4TESTSITEKEY',
-    TURNSTILE_SECRET_KEY: '0x4TESTSECRET',
-    SESSION_SECRET: '0123456789abcdef0123456789abcdef',
+    TURNSTILE_SITE_KEY: 'test-turnstile-site-key',
+    TURNSTILE_SECRET_KEY: 'test-turnstile-secret-value',
+    SESSION_SECRET: 'test-session-secret-value-at-least-32-chars',
     MASTODON_INSTANCE: 'mastodon.example',
     MASTODON_ACCOUNT: 'testuser',
     WEBHOOK_SECRET: 'webhook-secret',
@@ -1522,6 +1522,177 @@ test('Manual sync endpoint runs Mastodon sync without ReferenceError and validat
     const data = await ok.json()
     assert.equal(data.success, true)
     assert.equal(data.mode, 'history')
+    const identitiesData = await (await req('/api/auth/identities')).json()
+    assert.ok(identitiesData.syncUsage)
+    assert.equal(identitiesData.syncUsage.budget, 60000)
+    assert.equal(identitiesData.syncUsage.rowsWritten, 0)
+    assert.equal(identitiesData.identities[0].activeJob, null)
+
+    await db.prepare('UPDATE user_identities SET last_sync_at = 0 WHERE id = ?').bind(identity.id).run()
+    const budgetRes = await req('/api/auth/identities/' + identity.id + '/sync', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ mode: 'budget' }),
+    })
+    assert.equal(budgetRes.status, 200)
+    const budgetData = await budgetRes.json()
+    assert.equal(budgetData.mode, 'budget')
+    assert.equal(budgetData.jobStatus, 'completed')
+    assert.ok(budgetData.activeJob)
+    assert.equal(budgetData.activeJob.status, 'completed')
+    await db.prepare('UPDATE user_identities SET last_sync_at = 0 WHERE id = ?').bind(identity.id).run()
+    const invalidMode = await req('/api/auth/identities/' + identity.id + '/sync', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ mode: 'unknown' }),
+    })
+    assert.equal(invalidMode.status, 400)
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})
+
+test('Budget sync pauses at daily write limit and resumes from saved cursor on the next day', async () => {
+  const db = createD1Database()
+  const env = { ...createEnv(db), MASTODON_ACCOUNT: '', SYNC_DAILY_WRITE_BUDGET: '10' }
+  const now = Date.parse('2026-12-18T10:00:00.000Z')
+  await db.prepare(
+    `INSERT INTO users (username, username_lower, role, webauthn_user_handle, created_at, updated_at)
+     VALUES ('budgetuser', 'budgetuser', 'user', 'handle-budget-1234567', ?, ?)`,
+  ).bind(now, now).run()
+  const user = await db.prepare("SELECT id FROM users WHERE username_lower = 'budgetuser'").first()
+  const encrypted = await encryptSecret(env.SESSION_SECRET, 'budget-token')
+  await db.prepare(
+    `INSERT INTO user_identities
+      (user_id, provider, instance, provider_account_id, acct, username, access_token_encrypted, token_scope, indexable, created_at, updated_at)
+     VALUES (?, 'mastodon', 'mastodon.example', '77', 'budgetuser', 'budgetuser', ?, 'profile read:statuses', 1, ?, ?)`,
+  ).bind(user.id, encrypted, now, now).run()
+  const identity = await db.prepare('SELECT * FROM user_identities').first()
+  const account = { id: '77', username: 'budgetuser', acct: 'budgetuser', domain: null, indexable: true, url: 'https://mastodon.example/@budgetuser', avatar: '' }
+  const makeStatus = (id) => ({
+    id,
+    created_at: '2026-12-10T00:00:00.000Z',
+    content: `<p>budget status ${id}</p>`,
+    visibility: 'public',
+    url: `https://mastodon.example/@budgetuser/${id}`,
+    tags: [],
+    account,
+    media_attachments: [],
+    poll: null,
+    card: null,
+  })
+  const allRows = Array.from({ length: 40 }, (_, i) => makeStatus(String(100 - i)))
+  const originalFetch = globalThis.fetch
+  const calls = []
+  globalThis.fetch = async (url, init) => {
+    const u = new URL(String(url))
+    if (u.origin === 'https://mastodon.example' && u.pathname === '/api/v1/accounts/77/statuses') {
+      const maxId = u.searchParams.get('max_id') || ''
+      calls.push(maxId)
+      if (!maxId) return new Response(JSON.stringify(allRows), { status: 200, headers: { 'Content-Type': 'application/json' } })
+      if (maxId === '81') {
+        return new Response(JSON.stringify(allRows.slice(20)), { status: 200, headers: { 'Content-Type': 'application/json' } })
+      }
+      return new Response(JSON.stringify([]), { status: 200, headers: { 'Content-Type': 'application/json' } })
+    }
+    return originalFetch(url, init)
+  }
+  try {
+    const first = await syncMastodonHistoricalRange(env, identity, { mode: 'budget', now })
+    assert.equal(first.inserted, 20)
+    assert.equal(first.jobStatus, 'paused')
+    assert.equal(first.budgetReached, true)
+    assert.equal(first.activeJob.cursor, '81')
+    assert.equal(first.budgetRemaining, 0)
+    const job = await db.prepare('SELECT * FROM sync_import_jobs').first()
+    assert.equal(job.status, 'paused')
+    assert.equal(job.cursor, '81')
+    assert.equal(job.imported, 20)
+    const usage = await db.prepare('SELECT * FROM sync_daily_usage').first()
+    assert.ok(usage.rows_written >= 22)
+
+    const second = await syncMastodonHistoricalRange(env, identity, {
+      mode: 'budget',
+      now: now + 24 * 60 * 60 * 1000,
+    })
+    assert.equal(second.inserted, 20)
+    assert.equal(second.jobStatus, 'completed')
+    assert.equal(second.activeJob.status, 'completed')
+    assert.deepEqual(calls, ['', '81'])
+    const count = await db.prepare('SELECT COUNT(*) AS n FROM statuses').first()
+    assert.equal(count.n, 40)
+    const usageDates = await db.prepare('SELECT usage_date FROM sync_daily_usage ORDER BY usage_date').all()
+    assert.equal(usageDates.results.length, 2)
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})
+
+test('Historical sync updates only statuses whose edited_at changed and skips unchanged rows', async () => {
+  const db = createD1Database()
+  const env = { ...createEnv(db), MASTODON_ACCOUNT: '' }
+  const now = Date.now()
+  await db.prepare(
+    `INSERT INTO users (username, username_lower, role, webauthn_user_handle, created_at, updated_at)
+     VALUES ('edituser', 'edituser', 'user', 'handle-edit-123456789', ?, ?)`,
+  ).bind(now, now).run()
+  const user = await db.prepare("SELECT id FROM users WHERE username_lower = 'edituser'").first()
+  const encrypted = await encryptSecret(env.SESSION_SECRET, 'edit-token')
+  await db.prepare(
+    `INSERT INTO user_identities
+      (user_id, provider, instance, provider_account_id, acct, username, access_token_encrypted, token_scope, indexable, created_at, updated_at)
+     VALUES (?, 'mastodon', 'mastodon.example', '78', 'edituser', 'edituser', ?, 'profile read:statuses', 1, ?, ?)`,
+  ).bind(user.id, encrypted, now, now).run()
+  const identity = await db.prepare('SELECT * FROM user_identities').first()
+  await db.prepare(
+    `INSERT INTO statuses (mastodon_id, content, raw_date, edited_at) VALUES
+      ('501', 'Old content', '2024-01-15T00:00:00.000Z', '2024-01-01T00:00:00.000Z'),
+      ('502', 'Unchanged content', '2024-01-15T00:00:00.000Z', '')`,
+  ).run()
+  const account = { id: '78', username: 'edituser', acct: 'edituser', domain: null, indexable: true, url: 'https://mastodon.example/@edituser', avatar: '' }
+  const makeStatus = (id, content, extra = {}) => ({
+    id,
+    created_at: '2024-01-15T00:00:00.000Z',
+    content: `<p>${content}</p>`,
+    visibility: 'public',
+    url: `https://mastodon.example/@edituser/${id}`,
+    tags: [],
+    account,
+    media_attachments: [],
+    poll: null,
+    card: null,
+    ...extra,
+  })
+  const originalFetch = globalThis.fetch
+  globalThis.fetch = async (url, init) => {
+    const u = new URL(String(url))
+    if (u.origin === 'https://mastodon.example' && u.pathname === '/api/v1/accounts/78/statuses') {
+      return new Response(JSON.stringify([
+        makeStatus('501', 'Edited content', { edited_at: '2024-01-02T00:00:00.000Z' }),
+        makeStatus('502', 'Unchanged content'),
+        makeStatus('503', 'Brand new'),
+      ]), { status: 200, headers: { 'Content-Type': 'application/json' } })
+    }
+    return originalFetch(url, init)
+  }
+  try {
+    const result = await syncMastodonHistoricalRange(env, identity, {
+      fromDate: '2024-01-01',
+      toDate: '2024-01-31',
+      maxStatuses: 500,
+    })
+    assert.equal(result.inserted, 1)
+    assert.equal(result.updated, 1)
+    assert.equal(result.skipped, 1)
+    assert.equal(result.synced, 2)
+    assert.equal(result.rowsWritten, 2)
+    const edited = await db.prepare("SELECT content, edited_at FROM statuses WHERE mastodon_id = '501'").first()
+    assert.equal(edited.content, 'Edited content')
+    assert.equal(edited.edited_at, '2024-01-02T00:00:00.000Z')
+    const unchanged = await db.prepare("SELECT content FROM statuses WHERE mastodon_id = '502'").first()
+    assert.equal(unchanged.content, 'Unchanged content')
+    const inserted = await db.prepare("SELECT content FROM statuses WHERE mastodon_id = '503'").first()
+    assert.equal(inserted.content, 'Brand new')
   } finally {
     globalThis.fetch = originalFetch
   }

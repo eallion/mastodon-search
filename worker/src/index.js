@@ -16,6 +16,11 @@ import {
 import { registerMastodonRoutes, isMastodonLoginConfigured } from './mastodon.js'
 import { syncMastodonHistoricalRange, syncMastodonIdentity } from './mastodon-sync.js'
 import {
+  getActiveImportJobsForUser,
+  getSyncUsageSummary,
+  toImportJobSummary,
+} from './sync-quota.js'
+import {
   buildOtpAuthUri,
   consumeRecoveryCode,
   generateRecoveryCodes,
@@ -392,30 +397,55 @@ app.post('/api/auth/identities/:id/sync', requireUser, async (c) => {
     if (fromDate && !isDate(fromDate)) return noStoreJson(c, { error: '开始日期格式无效' }, 400)
     if (toDate && !isDate(toDate)) return noStoreJson(c, { error: '结束日期格式无效' }, 400)
     if (fromDate && toDate && fromDate > toDate) return noStoreJson(c, { error: '开始日期不能晚于结束日期' }, 400)
-    let maxStatuses = 500
+
+    const rawMode = typeof body?.mode === 'string' ? body.mode.trim() : ''
+    const mode = rawMode || (fromDate || toDate || hasLimit ? 'count' : 'history')
+    if (!['budget', 'count', 'history'].includes(mode)) {
+      return noStoreJson(c, { error: '导入策略无效' }, 400)
+    }
+
+    let maxStatuses = mode === 'budget' ? 0 : 500
     if (hasLimit) {
       maxStatuses = Number.parseInt(String(body.limit), 10)
-      if (!Number.isFinite(maxStatuses) || maxStatuses < 1 || maxStatuses > 500) {
-        return noStoreJson(c, { error: '同步条数需为 1-500 的整数' }, 400)
+      const maxAllowed = mode === 'budget' ? 2000 : 500
+      if (!Number.isFinite(maxStatuses) || maxStatuses < 1 || maxStatuses > maxAllowed) {
+        return noStoreJson(c, { error: `同步条数需为 1-${maxAllowed} 的整数` }, 400)
       }
     }
 
-    const customMode = Boolean(fromDate || toDate || hasLimit)
+    const customMode = mode === 'budget' || mode === 'count'
     const result = customMode
-      ? await syncMastodonHistoricalRange(c.env, identity, { fromDate, toDate, maxStatuses })
+      ? await syncMastodonHistoricalRange(c.env, identity, {
+        fromDate,
+        toDate,
+        maxStatuses,
+        mode: mode === 'budget' ? 'budget' : 'range',
+        resume: body?.resume !== false,
+        restart: Boolean(body?.restart),
+      })
       : await syncMastodonIdentity(c.env, identity, { maxPages: 2 })
-    if (result.skipped) {
+    if (result.skipped === true) {
       return noStoreJson(c, { error: 'Mastodon 授权信息无效，请重新绑定 Mastodon 账号' }, 400)
     }
     const updated = await c.env.DB.prepare('SELECT * FROM user_identities WHERE id = ?').bind(identity.id).first()
+    const syncUsage = await getSyncUsageSummary(c.env.DB, c.env)
     return noStoreJson(c, {
       success: true,
-      mode: customMode ? 'range' : 'history',
+      mode: mode === 'budget' ? 'budget' : (mode === 'count' ? 'range' : 'history'),
       synced: result.synced,
+      inserted: result.inserted || 0,
+      updated: result.updated || 0,
+      skipped: result.skipped || 0,
+      rowsWritten: result.rowsWritten || 0,
       pages: result.pages,
       scanned: result.scanned || 0,
       reachedLimit: Boolean(result.reachedLimit),
       truncated: Boolean(result.truncated),
+      budgetReached: Boolean(result.budgetReached),
+      budgetRemaining: result.budgetRemaining === null || result.budgetRemaining === undefined ? syncUsage.remaining : result.budgetRemaining,
+      jobStatus: result.jobStatus || null,
+      activeJob: result.activeJob || null,
+      syncUsage,
       historyComplete: Boolean(updated?.history_complete),
       lastSyncAt: updated?.last_sync_at || null,
     })
@@ -596,11 +626,14 @@ app.get('/api/auth/identities', requireUser, async (c) => {
        FROM user_identities WHERE user_id = ? ORDER BY id ASC`,
     ).bind(user.id).all()
     const defaults = getGlobalSyncOptions(c.env)
+    const jobsByIdentity = await getActiveImportJobsForUser(c.env.DB, user.id)
+    const syncUsage = await getSyncUsageSummary(c.env.DB, c.env)
     return noStoreJson(c, {
       defaults: {
         syncReblogs: defaults.syncReblogs,
         syncReplies: defaults.syncReplies,
       },
+      syncUsage,
       identities: (results || []).map((row) => {
         const effective = getIdentitySyncOptions(row, c.env)
         return {
@@ -619,6 +652,7 @@ app.get('/api/auth/identities', requireUser, async (c) => {
           syncOptionsOverridden: row.sync_reblogs !== null || row.sync_replies !== null,
           lastSyncAt: row.last_sync_at || null,
           lastLoginAt: row.last_login_at || null,
+          activeJob: toImportJobSummary(jobsByIdentity.get(row.id)),
         }
       }),
     })
